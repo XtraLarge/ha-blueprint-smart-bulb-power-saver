@@ -90,7 +90,8 @@ your choice for that and let it switch the light group.
   was switched off softly, or if Home Assistant or the relay's radio link is down while the
   bulbs are dark but powered.
 - A restart of Home Assistant starts the waiting time again. An hourly check catches up on
-  missed switch-offs.
+  missed switch-offs and on a
+  pause that should have ended.
 
 ## License
 
