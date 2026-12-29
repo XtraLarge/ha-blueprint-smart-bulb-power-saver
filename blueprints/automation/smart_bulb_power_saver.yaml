@@ -1,0 +1,394 @@
+blueprint:
+  name: Smart bulbs behind a relay - soft switching, power saving, working wall switch
+  description: >
+    For smart bulbs (e.g. Philips Hue) whose mains power runs through a smart relay
+    (e.g. Homematic IP, Shelly, Sonoff) with a wall switch attached.
+
+
+    * Bulbs are switched softly by command while the relay keeps them powered.
+
+    * Power is cut only after nobody has been around for a while (or, without a
+      sensor, after the bulbs have been off for a while).
+
+    * The wall switch always gives light: if it is pressed while the bulbs are dark
+      but still powered, power is restored immediately.
+
+    * Optional: manual switching pauses your own presence automation.
+
+
+    **Requirements:** the bulbs must be set to turn ON when power returns, and every
+    press of the wall switch must toggle the relay. Always switch the light through a
+    light group as described in the README, never the relay itself.
+  domain: automation
+  author: XtraLarge
+  source_url: https://github.com/XtraLarge/ha-blueprint-smart-bulb-power-saver/blob/main/blueprints/automation/smart_bulb_power_saver.yaml
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    relay:
+      name: Relay
+      description: Switches the mains power of the bulbs and is toggled by the wall switch.
+      selector:
+        entity:
+          filter:
+            - domain:
+                - switch
+                - light
+    bulbs:
+      name: Bulbs
+      description: The smart bulb, or one group/zone holding all bulbs behind the relay.
+      selector:
+        entity:
+          filter:
+            - domain: light
+    power_off_delay:
+      name: Cut power after
+      description: >
+        With presence sensors: how long nobody has been around. Without: how long the
+        bulbs have been off.
+      default:
+        hours: 1
+      selector:
+        duration: {}
+    presence_section:
+      name: Presence sensors (optional)
+      icon: mdi:motion-sensor
+      collapsed: true
+      input:
+        presence_sensors:
+          name: Presence or motion sensors
+          description: Power is cut only when all of them have been clear for the time above.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: binary_sensor
+    manual_section:
+      name: Manual switching pauses the presence automation (optional)
+      icon: mdi:hand-back-right
+      collapsed: true
+      input:
+        manual_helper:
+          name: Pause helper
+          description: >
+            A toggle helper that is switched on after manual switching. Use it in your
+            presence automation as a bypass. Leave empty to disable this feature.
+          default: []
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
+        presence_automation:
+          name: Your presence automation
+          description: Used to tell automatic from manual switching.
+          default: []
+          selector:
+            entity:
+              filter:
+                - domain: automation
+        zone_sensor:
+          name: Presence sensor of this light
+          description: The sensor your presence automation uses for this light.
+          default: []
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+        auto_off_after:
+          name: Switching off counts as automatic after
+          description: >
+            Set this about 2 minutes shorter than the switch-off delay of your presence
+            automation.
+          default:
+            minutes: 8
+          selector:
+            duration: {}
+        release_after:
+          name: End the pause after
+          description: The sensor has seen nobody for this long.
+          default:
+            minutes: 30
+          selector:
+            duration: {}
+    advanced_section:
+      name: Advanced
+      icon: mdi:cog
+      collapsed: true
+      input:
+        only_when_dark:
+          name: Keep power only while it is dark outside
+          description: In daylight, power is then cut as soon as the bulbs are off.
+          default: false
+          selector:
+            boolean: {}
+        settle_time:
+          name: Settle time
+          description: >
+            A relay that switches off this soon after the bulbs went dark is not treated
+            as a press of the wall switch.
+          default: 8
+          selector:
+            number:
+              min: 1
+              max: 30
+              unit_of_measurement: s
+
+mode: queued
+max: 10
+max_exceeded: silent
+
+trace:
+  stored_traces: 15
+
+triggers:
+  - trigger: state
+    entity_id: !input relay
+    to: "off"
+    id: relay_off
+  - trigger: state
+    entity_id: !input relay
+    from: "off"
+    to: "on"
+    id: relay_on
+  - trigger: state
+    entity_id: !input bulbs
+    from: "off"
+    to: "on"
+    id: bulbs_on
+  - trigger: state
+    entity_id: !input bulbs
+    from: "on"
+    to: "off"
+    id: bulbs_off
+  - trigger: state
+    entity_id: !input zone_sensor
+    from: "on"
+    to: "off"
+    for: !input release_after
+    id: release
+  - trigger: state
+    entity_id: !input bulbs
+    to: "off"
+    for: !input release_after
+    id: release
+  - trigger: state
+    entity_id: !input manual_helper
+    to: "on"
+    for: !input release_after
+    id: release
+  - trigger: state
+    entity_id: !input presence_sensors
+    to: "off"
+    for: !input power_off_delay
+    id: check
+  - trigger: state
+    entity_id: !input bulbs
+    to: "off"
+    for: !input power_off_delay
+    id: check
+  - trigger: state
+    entity_id: !input bulbs
+    to: "off"
+    for:
+      seconds: 10
+    id: check
+  - trigger: sun
+    event: sunrise
+    id: check
+  # Catches up after a restart, an unavailable relay or a failed command.
+  - trigger: time_pattern
+    minutes: 17
+    id: check
+
+variables:
+  relay: !input relay
+  bulbs: !input bulbs
+  sensors: !input presence_sensors
+  delay_in: !input power_off_delay
+  only_when_dark: !input only_when_dark
+  settle: !input settle_time
+  manual_helper: !input manual_helper
+  presence_automation: !input presence_automation
+  zone_sensor: !input zone_sensor
+  auto_off_in: !input auto_off_after
+  release_in: !input release_after
+  delay_s: >-
+    {{ (delay_in.days | default(0)) * 86400 + (delay_in.hours | default(0)) * 3600
+       + (delay_in.minutes | default(0)) * 60 + (delay_in.seconds | default(0)) }}
+  auto_off_s: >-
+    {{ (auto_off_in.days | default(0)) * 86400 + (auto_off_in.hours | default(0)) * 3600
+       + (auto_off_in.minutes | default(0)) * 60 + (auto_off_in.seconds | default(0)) }}
+  release_s: >-
+    {{ (release_in.days | default(0)) * 86400 + (release_in.hours | default(0)) * 3600
+       + (release_in.minutes | default(0)) * 60 + (release_in.seconds | default(0)) }}
+
+actions:
+  # Evaluated when the queued run starts, not when it was triggered.
+  - variables:
+      bulbs_dark_s: >-
+        {{ (now() - states[bulbs].last_changed).total_seconds()
+           if is_state(bulbs, 'off') else -1 }}
+      vacant: >-
+        {% set ns = namespace(ok=true) %}
+        {% for s in sensors %}
+          {% if not is_state(s, 'off')
+                or (now() - states[s].last_changed).total_seconds() < delay_s %}
+            {% set ns.ok = false %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.ok }}
+      may_cut: >-
+        {{ (sensors | length > 0 and vacant and bulbs_dark_s >= 5)
+           or (sensors | length == 0 and bulbs_dark_s >= delay_s)
+           or (only_when_dark and bulbs_dark_s >= 10
+               and is_state('sun.sun', 'above_horizon')) }}
+      # Automatic means that the presence automation ran just before the bulbs came on.
+      # Bulbs without power may report on much later, so if they have been off since
+      # before the relay went on, the time of the relay counts as well.
+      on_by_hand: >-
+        {% set last = state_attr(presence_automation, 'last_triggered')
+           if presence_automation | length > 0 else none %}
+        {% if trigger.id not in ['bulbs_on', 'relay_on'] or manual_helper | length == 0 %}
+          {{ false }}
+        {% elif last is none %}
+          {{ true }}
+        {% else %}
+          {% set relay_changed = states[relay].last_changed %}
+          {% set powered_up = trigger.id == 'bulbs_on'
+             and trigger.from_state.last_changed <= relay_changed %}
+          {{ not ((trigger.to_state.last_changed - last).total_seconds() <= 10
+                  or (powered_up and 0 <= (relay_changed - last).total_seconds() <= 10)) }}
+        {% endif %}
+      off_by_hand: >-
+        {{ trigger.id in ['bulbs_off', 'relay_off']
+           and manual_helper | length > 0 and zone_sensor | length > 0
+           and not (is_state(zone_sensor, 'off')
+                    and (trigger.to_state.last_changed
+                         - states[zone_sensor].last_changed).total_seconds()
+                        >= auto_off_s) }}
+      # While the pause is on, only manual switching changes the bulbs, so the later of
+      # the two changes is the last manual action. Dark bulbs: the pause ends when that
+      # action and the last presence are both long enough ago. Lit bulbs: somebody must
+      # also have been seen around that action or later, so that a stuck sensor or an
+      # older countdown does not switch the light off.
+      release_due: >-
+        {% if trigger.id not in ['release', 'check'] or manual_helper | length == 0
+              or zone_sensor | length == 0 or not is_state(manual_helper, 'on')
+              or not is_state(zone_sensor, 'off') %}
+          {{ false }}
+        {% else %}
+          {% set cleared = states[zone_sensor].last_changed %}
+          {% set last_action = [states[manual_helper].last_changed,
+                                states[bulbs].last_changed] | max %}
+          {% set lit = is_state(bulbs, 'on') %}
+          {{ (now() - cleared).total_seconds() >= release_s
+             and ((lit and (last_action - cleared).total_seconds() < auto_off_s)
+                  or (not lit and (now() - last_action).total_seconds() >= release_s)) }}
+        {% endif %}
+  # Nobody has been around for long enough since the manual switching. The check
+  # helps out because a reload or restart cancels the countdown of the trigger.
+  - alias: End the pause
+    if:
+      - condition: template
+        value_template: "{{ release_due }}"
+    then:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: !input manual_helper
+  - choose:
+      - alias: Relay went off while the bulbs were lit - tell the bulbs
+        conditions:
+          - condition: trigger
+            id: relay_off
+          - condition: template
+            value_template: "{{ is_state(bulbs, 'on') }}"
+        sequence:
+          # Without power some bulbs never report off, so the pause has to be set
+          # here as well.
+          - if:
+              - condition: template
+                value_template: "{{ off_by_hand }}"
+            then:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: !input manual_helper
+          - action: light.turn_off
+            target:
+              entity_id: !input bulbs
+            continue_on_error: true
+
+      - alias: Wall switch pressed while the bulbs were dark - restore power
+        conditions:
+          - condition: trigger
+            id: relay_off
+          - condition: template
+            value_template: >-
+              {{ trigger.from_state is not none and trigger.from_state.state == 'on'
+                 and is_state(bulbs, 'off')
+                 and (trigger.to_state.last_changed
+                      - states[bulbs].last_changed).total_seconds() >= settle
+                 and not may_cut }}
+        sequence:
+          - action: homeassistant.turn_on
+            target:
+              entity_id: !input relay
+
+      - alias: Power is back - make sure the bulbs are on
+        conditions:
+          - condition: trigger
+            id: relay_on
+        sequence:
+          # Bulbs that were unavailable without power go straight to on, so the
+          # pause has to be set here as well.
+          - if:
+              - condition: template
+                value_template: "{{ on_by_hand }}"
+            then:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: !input manual_helper
+          - wait_template: >-
+              {{ states(bulbs) in ['on', 'off'] or not is_state(relay, 'on') }}
+            timeout:
+              seconds: 90
+            continue_on_timeout: false
+          - condition: template
+            value_template: "{{ is_state(relay, 'on') and is_state(bulbs, 'off') }}"
+          - action: light.turn_on
+            target:
+              entity_id: !input bulbs
+            continue_on_error: true
+
+      - alias: Switched on by hand - pause the presence automation
+        conditions:
+          - condition: trigger
+            id: bulbs_on
+          - condition: template
+            value_template: "{{ on_by_hand }}"
+        sequence:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: !input manual_helper
+
+      - alias: Switched off by hand - pause the presence automation
+        conditions:
+          - condition: trigger
+            id: bulbs_off
+          - condition: template
+            value_template: "{{ off_by_hand }}"
+        sequence:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: !input manual_helper
+
+      - alias: Nobody around - cut the power of the dark bulbs
+        conditions:
+          - condition: trigger
+            id: check
+          - condition: template
+            value_template: "{{ may_cut and is_state(relay, 'on') }}"
+        sequence:
+          - action: homeassistant.turn_off
+            target:
+              entity_id: !input relay
