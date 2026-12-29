@@ -257,13 +257,16 @@ actions:
                     and (trigger.to_state.last_changed
                          - states[zone_sensor].last_changed).total_seconds()
                         >= auto_off_s) }}
+      # Somebody must have been around at the manual switching or later. An older
+      # countdown does not end a new pause, and neither does a sensor that is stuck.
       release_due: >-
         {{ trigger.id in ['release', 'check'] and manual_helper | length > 0
            and zone_sensor | length > 0
            and is_state(manual_helper, 'on') and is_state(zone_sensor, 'off')
-           and states[zone_sensor].last_changed > states[manual_helper].last_changed
+           and (states[manual_helper].last_changed
+                - states[zone_sensor].last_changed).total_seconds() < auto_off_s
            and (now() - states[zone_sensor].last_changed).total_seconds() >= release_s }}
-  # Somebody was here after the manual switching and has left. The periodic check
+  # Nobody has been around for long enough since the manual switching. The check
   # helps out because a reload or restart cancels the countdown of the trigger.
   - alias: End the pause
     if:
