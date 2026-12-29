@@ -235,6 +235,13 @@ actions:
         {{ trigger.id in ['bulbs_on', 'relay_on'] and manual_helper | length > 0
            and (last is none
                 or (trigger.to_state.last_changed - last).total_seconds() > 10) }}
+      off_by_hand: >-
+        {{ trigger.id in ['bulbs_off', 'relay_off']
+           and manual_helper | length > 0 and zone_sensor | length > 0
+           and not (is_state(zone_sensor, 'off')
+                    and (trigger.to_state.last_changed
+                         - states[zone_sensor].last_changed).total_seconds()
+                        >= auto_off_s) }}
   - choose:
       - alias: Relay went off while the bulbs were lit - tell the bulbs
         conditions:
@@ -243,6 +250,15 @@ actions:
           - condition: template
             value_template: "{{ is_state(bulbs, 'on') }}"
         sequence:
+          # Without power some bulbs never report off, so the pause has to be set
+          # here as well.
+          - if:
+              - condition: template
+                value_template: "{{ off_by_hand }}"
+            then:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: !input manual_helper
           - action: light.turn_off
             target:
               entity_id: !input bulbs
@@ -306,12 +322,7 @@ actions:
           - condition: trigger
             id: bulbs_off
           - condition: template
-            value_template: >-
-              {{ manual_helper | length > 0 and zone_sensor | length > 0
-                 and not (is_state(zone_sensor, 'off')
-                          and (trigger.to_state.last_changed
-                               - states[zone_sensor].last_changed).total_seconds()
-                              >= auto_off_s) }}
+            value_template: "{{ off_by_hand }}"
         sequence:
           - action: input_boolean.turn_on
             target:
