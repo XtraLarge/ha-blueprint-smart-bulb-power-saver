@@ -233,18 +233,23 @@ actions:
            or (sensors | length == 0 and bulbs_dark_s >= delay_s)
            or (only_when_dark and bulbs_dark_s >= 10
                and is_state('sun.sun', 'above_horizon')) }}
-      # The bulbs have been off since before the relay went on, so this is the
-      # power-up. Who switched them on has already been decided at the relay.
-      powering_up: >-
-        {{ trigger.id == 'bulbs_on' and is_state(relay, 'on')
-           and trigger.from_state.last_changed <= states[relay].last_changed }}
+      # Automatic means that the presence automation ran just before the bulbs came on.
+      # Bulbs without power may report on much later, so if they have been off since
+      # before the relay went on, the time of the relay counts as well.
       on_by_hand: >-
         {% set last = state_attr(presence_automation, 'last_triggered')
            if presence_automation | length > 0 else none %}
-        {{ trigger.id in ['bulbs_on', 'relay_on'] and not powering_up
-           and manual_helper | length > 0
-           and (last is none
-                or (trigger.to_state.last_changed - last).total_seconds() > 10) }}
+        {% if trigger.id not in ['bulbs_on', 'relay_on'] or manual_helper | length == 0 %}
+          {{ false }}
+        {% elif last is none %}
+          {{ true }}
+        {% else %}
+          {% set relay_changed = states[relay].last_changed %}
+          {% set powered_up = trigger.id == 'bulbs_on'
+             and trigger.from_state.last_changed <= relay_changed %}
+          {{ not ((trigger.to_state.last_changed - last).total_seconds() <= 10
+                  or (powered_up and 0 <= (relay_changed - last).total_seconds() <= 10)) }}
+        {% endif %}
       off_by_hand: >-
         {{ trigger.id in ['bulbs_off', 'relay_off']
            and manual_helper | length > 0 and zone_sensor | length > 0
