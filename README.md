@@ -73,7 +73,9 @@ themselves here, not the group from step 2.
   whole time. Simple motion sensors miss people who sit still, so use a longer time.
 - **Pause after manual switching:** select a toggle helper, your presence automation and its
   sensor. The blueprint turns the helper on after manual switching and off again once the
-  sensor has seen somebody and then nobody for 30 minutes. Use the helper as a bypass in your
+  sensor has seen nobody for 30 minutes. If the light was switched on by hand, the sensor must
+  also have seen somebody around that time or later, so a stuck sensor does not leave you in
+  the dark. Use the helper as a bypass in your
   presence automation.
 - **Keep power only while it is dark outside:** in daylight, power is cut right after the
   bulbs are off.

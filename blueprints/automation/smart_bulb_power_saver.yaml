@@ -106,7 +106,7 @@ blueprint:
             duration: {}
         release_after:
           name: End the pause after
-          description: The sensor has seen somebody and then nobody for this long.
+          description: The sensor has seen nobody for this long.
           default:
             minutes: 30
           selector:
@@ -165,6 +165,16 @@ triggers:
     entity_id: !input zone_sensor
     from: "on"
     to: "off"
+    for: !input release_after
+    id: release
+  - trigger: state
+    entity_id: !input bulbs
+    to: "off"
+    for: !input release_after
+    id: release
+  - trigger: state
+    entity_id: !input manual_helper
+    to: "on"
     for: !input release_after
     id: release
   - trigger: state
@@ -257,15 +267,25 @@ actions:
                     and (trigger.to_state.last_changed
                          - states[zone_sensor].last_changed).total_seconds()
                         >= auto_off_s) }}
-      # Somebody must have been around at the manual switching or later. An older
-      # countdown does not end a new pause, and neither does a sensor that is stuck.
+      # While the pause is on, only manual switching changes the bulbs, so the later of
+      # the two changes is the last manual action. Dark bulbs: the pause ends when that
+      # action and the last presence are both long enough ago. Lit bulbs: somebody must
+      # also have been seen around that action or later, so that a stuck sensor or an
+      # older countdown does not switch the light off.
       release_due: >-
-        {{ trigger.id in ['release', 'check'] and manual_helper | length > 0
-           and zone_sensor | length > 0
-           and is_state(manual_helper, 'on') and is_state(zone_sensor, 'off')
-           and (states[manual_helper].last_changed
-                - states[zone_sensor].last_changed).total_seconds() < auto_off_s
-           and (now() - states[zone_sensor].last_changed).total_seconds() >= release_s }}
+        {% if trigger.id not in ['release', 'check'] or manual_helper | length == 0
+              or zone_sensor | length == 0 or not is_state(manual_helper, 'on')
+              or not is_state(zone_sensor, 'off') %}
+          {{ false }}
+        {% else %}
+          {% set cleared = states[zone_sensor].last_changed %}
+          {% set last_action = [states[manual_helper].last_changed,
+                                states[bulbs].last_changed] | max %}
+          {% set lit = is_state(bulbs, 'on') %}
+          {{ (now() - cleared).total_seconds() >= release_s
+             and ((lit and (last_action - cleared).total_seconds() < auto_off_s)
+                  or (not lit and (now() - last_action).total_seconds() >= release_s)) }}
+        {% endif %}
   # Nobody has been around for long enough since the manual switching. The check
   # helps out because a reload or restart cancels the countdown of the trigger.
   - alias: End the pause
