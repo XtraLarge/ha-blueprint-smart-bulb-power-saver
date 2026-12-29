@@ -229,6 +229,12 @@ actions:
            or (sensors | length == 0 and bulbs_dark_s >= delay_s)
            or (only_when_dark and bulbs_dark_s >= 10
                and is_state('sun.sun', 'above_horizon')) }}
+      on_by_hand: >-
+        {% set last = state_attr(presence_automation, 'last_triggered')
+           if presence_automation | length > 0 else none %}
+        {{ trigger.id in ['bulbs_on', 'relay_on'] and manual_helper | length > 0
+           and (last is none
+                or (trigger.to_state.last_changed - last).total_seconds() > 10) }}
   - choose:
       - alias: Relay went off while the bulbs were lit - tell the bulbs
         conditions:
@@ -263,6 +269,15 @@ actions:
           - condition: trigger
             id: relay_on
         sequence:
+          # Bulbs that were unavailable without power go straight to on, so the
+          # pause has to be set here as well.
+          - if:
+              - condition: template
+                value_template: "{{ on_by_hand }}"
+            then:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: !input manual_helper
           - wait_template: >-
               {{ states(bulbs) in ['on', 'off'] or not is_state(relay, 'on') }}
             timeout:
@@ -280,12 +295,7 @@ actions:
           - condition: trigger
             id: bulbs_on
           - condition: template
-            value_template: >-
-              {% set last = state_attr(presence_automation, 'last_triggered')
-                 if presence_automation | length > 0 else none %}
-              {{ manual_helper | length > 0
-                 and (last is none
-                      or (trigger.to_state.last_changed - last).total_seconds() > 10) }}
+            value_template: "{{ on_by_hand }}"
         sequence:
           - action: input_boolean.turn_on
             target:
